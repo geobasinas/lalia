@@ -1,6 +1,6 @@
 [package]
 name = "lalia"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Lalia — Fast offline bilingual English + Greek floating dictation pill for Windows"
 license = "Apache-2.0"

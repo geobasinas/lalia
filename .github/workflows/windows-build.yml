@@ -90,8 +90,9 @@ jobs:
           $makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
           if (-not $makeappx) { throw "makeappx.exe not found" }
           New-Item -ItemType Directory -Force -Path msix_stage\Assets, dist | Out-Null
-          $manifest = (Get-Content msix\AppxManifest.xml -Raw) -creplace 'Version="[^"]+"', 'Version="${{ steps.ver.outputs.msix }}"'
+          $manifest = (Get-Content msix\AppxManifest.xml -Raw) -creplace '(?<![A-Za-z])Version="[^"]+"', 'Version="${{ steps.ver.outputs.msix }}"'
           Set-Content -Path msix_stage\AppxManifest.xml -Value $manifest -Encoding UTF8
+          Get-Content msix_stage\AppxManifest.xml | Select-String "Version="
           Copy-Item msix\Assets\* msix_stage\Assets\
           Copy-Item target\release\lalia.exe msix_stage\lalia.exe
           & $makeappx pack /d msix_stage /p "dist\Lalia-${{ steps.ver.outputs.semver }}.msix" /o
