@@ -2,7 +2,7 @@
 
 **Lalia** (*λαλιά* — speech / voice) is a fast, offline, bilingual **English + Greek** floating dictation pill for Windows, built in Rust with **GPUI** and **TinyASR**.
 
-Press **`Ctrl+Alt+Space`** (or click **Dictate**), speak in English, Greek, or mixed Greenglish, and Lalia transcribes locally on your CPU in ~100 ms and pastes straight into whatever app you're typing in.
+Press **`Ctrl+Alt+Space`** (or click **Dictate**), speak in English, Greek, or mixed Greek and English, and Lalia transcribes locally on your CPU in ~100 ms and pastes straight into whatever app you're typing in.
 
 ## Features
 
