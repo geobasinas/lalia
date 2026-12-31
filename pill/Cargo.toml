@@ -1,0 +1,36 @@
+[package]
+name = "lalia"
+version = "0.1.0"
+edition = "2024"
+description = "Lalia — Fast offline bilingual English + Greek floating dictation pill for Windows"
+license = "Apache-2.0"
+
+[features]
+default = []
+embed-model = []
+
+[dependencies]
+tinyasr = { path = "../crates/tinyasr" }
+gpui = "0.3.0"
+cpal = "0.15"
+arboard = "3.4"
+global-hotkey = "0.6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { version = "0.3.0", features = ["font-kit", "x11", "wayland"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+gpui_platform = { version = "0.3.0", features = ["font-kit"] }
+raw-window-handle = "0.6"
+tray-icon = "0.19"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = "0.1"

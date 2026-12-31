@@ -1,0 +1,147 @@
+name: Build Lalia (Windows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: "Create as draft release"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read version from pill/Cargo.toml
+        id: ver
+        shell: pwsh
+        run: |
+          $raw = python -c "import tomllib; print(tomllib.load(open('pill/Cargo.toml','rb'))['package']['version'])"
+          $raw = $raw.Trim()
+          if ($raw -notmatch '^\d+\.\d+\.\d+$') {
+            throw "pill/Cargo.toml version must be MAJOR.MINOR.PATCH, got: $raw"
+          }
+          "semver=$raw" >> $env:GITHUB_OUTPUT
+          "tag=v$raw" >> $env:GITHUB_OUTPUT
+          "msix=$raw.0" >> $env:GITHUB_OUTPUT
+          Write-Host "Version from pill/Cargo.toml: tag=v$raw, semver=$raw, msix=$raw.0"
+
+      - name: Update Rust stable toolchain
+        shell: pwsh
+        run: |
+          rustup update stable
+          rustup default stable
+          rustc --version
+          cargo --version
+
+      - name: Cache Cargo registry, build artifacts, and EN+EL bundle
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+            models/en-el.tzfb
+          key: ${{ runner.os }}-lalia-ws-${{ hashFiles('**/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-lalia-ws-
+
+      - name: Build en-el.tzfb bundle from upstream TinyASR models
+        shell: pwsh
+        run: |
+          if (Test-Path models/en-el.tzfb) {
+            Write-Host "Using cached models/en-el.tzfb"
+          } else {
+            New-Item -ItemType Directory -Force -Path models | Out-Null
+            $base = "https://raw.githubusercontent.com/dkaraush/tinyasr/main/models"
+            foreach ($f in @("en-ru-uk.tzf.gz", "el.tzf.gz", "silero_vad.onnx.gz", "tinylid.bin.gz")) {
+              curl.exe -sSL "$base/$f" -o "models/$f"
+            }
+            python -c "import glob, gzip, shutil; [shutil.copyfileobj(gzip.open(p, 'rb'), open(p[:-3], 'wb')) for p in glob.glob('models/*.gz')]"
+            python tools/tzf_tool.py prune-en models/en-ru-uk.tzf models/en.tzf
+            python tools/tzf_tool.py bundle models/en.tzf models/el.tzf models/silero_vad.onnx models/tinylid.bin models/en-el.tzfb
+          }
+          Get-Item models/en-el.tzfb | Select-Object Name, Length
+
+      - name: Build standalone lalia.exe (embedded EN+EL model)
+        run: cargo build --release -p lalia --features embed-model
+
+      - name: Build Inno Setup installer (Lalia-Setup-${{ steps.ver.outputs.semver }}.exe)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y }
+          & $iscc "/DMyAppVersion=${{ steps.ver.outputs.semver }}" installer\lalia.iss
+          Get-Item "dist\Lalia-Setup-${{ steps.ver.outputs.semver }}.exe" | Select-Object Name, Length
+
+      - name: Build Microsoft Store MSIX package (Lalia-${{ steps.ver.outputs.semver }}.msix)
+        shell: pwsh
+        run: |
+          $makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe" | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $makeappx) { throw "makeappx.exe not found" }
+          New-Item -ItemType Directory -Force -Path msix_stage\Assets, dist | Out-Null
+          $manifest = (Get-Content msix\AppxManifest.xml -Raw) -creplace 'Version="[^"]+"', 'Version="${{ steps.ver.outputs.msix }}"'
+          Set-Content -Path msix_stage\AppxManifest.xml -Value $manifest -Encoding UTF8
+          Copy-Item msix\Assets\* msix_stage\Assets\
+          Copy-Item target\release\lalia.exe msix_stage\lalia.exe
+          & $makeappx pack /d msix_stage /p "dist\Lalia-${{ steps.ver.outputs.semver }}.msix" /o
+          Get-Item "dist\Lalia-${{ steps.ver.outputs.semver }}.msix" | Select-Object Name, Length
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.ver.outputs.semver }}"
+          $files = @(
+            "dist/Lalia-Setup-$ver.exe",
+            "dist/Lalia-$ver.msix",
+            "target/release/lalia.exe"
+          )
+          $lines = foreach ($f in $files) {
+            $hash = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLowerInvariant()
+            $name = Split-Path -Leaf $f
+            "$hash  $name"
+          }
+          $lines -join "`n" | Set-Content -Path "dist/SHA256SUMS.txt" -NoNewline -Encoding UTF8
+          Add-Content -Path "dist/SHA256SUMS.txt" -Value "" -Encoding UTF8
+          Get-Content "dist/SHA256SUMS.txt"
+
+      - name: Generate build provenance attestations
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            dist/Lalia-Setup-${{ steps.ver.outputs.semver }}.exe
+            dist/Lalia-${{ steps.ver.outputs.semver }}.msix
+            target/release/lalia.exe
+            dist/SHA256SUMS.txt
+
+      - name: Publish raw EXE, MSIX & checksums directly to GitHub Release (no zip)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.ver.outputs.tag }}"
+          $ver = "${{ steps.ver.outputs.semver }}"
+          $setup = "dist/Lalia-Setup-$ver.exe"
+          $msix = "dist/Lalia-$ver.msix"
+          $exe = "target/release/lalia.exe"
+          $sums = "dist/SHA256SUMS.txt"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            if ("${{ inputs.draft }}" -eq "true") {
+              gh release create $tag $setup $msix $exe $sums --title "Lalia $tag" --generate-notes --draft
+            } else {
+              gh release create $tag $setup $msix $exe $sums --title "Lalia $tag" --generate-notes
+            }
+          } else {
+            gh release upload $tag $setup $msix $exe $sums --clobber
+          }

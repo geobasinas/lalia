@@ -1,0 +1,16 @@
+/target/
+models/*.tzf
+models/*.tzf.gz
+models/*.tzfb
+models/*.tzfb.gz
+models/*.onnx
+models/*.onnx.gz
+models/*.bin
+models/*.bin.gz
+models/*.tpar
+models/*.tpar.gz
+*.wav
+*.mp3
+__pycache__/
+.venv/
+.DS_Store
